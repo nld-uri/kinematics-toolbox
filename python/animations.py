@@ -2,12 +2,16 @@
 
     python animations.py [names...] [--frames N] [--still-only]
 
-Writes figures/anim/<name>.mp4 (H.264 Main 4.0, 1600x700, 30 fps),
+Writes figures/anim/<name>.mp4 (H.264 Main 4.0, 1600x700, 30 fps;
+overview 1600x900),
 <name>.gif (web) and <name>_still.pdf. Every curve is computed with
 kinematics.py on the benchmark signals of bench.py / bench_delay.py. Text is
 set by LaTeX (Computer Modern); colours are the method bindings of
 figs_slides.py.
 
+  overview  both directions in one loop, naive against the delay method: a noisy
+            displacement differentiated, a drifting acceleration integrated
+            (header of the web page)
   illposed  noise gain (i w)^n as the order sweeps from two integrals to two
             derivatives: the same problem, run in opposite directions
   knob      the one regularisation knob: Whittaker acceleration as the cutoff
@@ -68,7 +72,7 @@ def save(fig, anim, name, still_frame, still_only):
         mp4 = os.path.join(OUT, name + '.mp4')
         anim.save(mp4, writer=FFMpegWriter(fps=30, codec='libx264', bitrate=4000, extra_args=FF_ARGS), dpi=DPI)
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', mp4, '-vf',
-                        'fps=15,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];'
+                        f'fps=15,scale={1200 if name == "overview" else 960}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];'
                         '[b][p]paletteuse=dither=bayer:bayer_scale=4', os.path.join(OUT, name + '.gif')], check=True)
         print('wrote', name)
     plt.close(fig)
@@ -300,7 +304,111 @@ def impact(nf, still_only):
     save(fig, anim, 'impact', nf - 1, still_only)
 
 
-ALL = dict(illposed=illposed, knob=knob, fusion=fusion, edges=edges, impact=impact)
+# ------------------------------------------------------------------ 6 overview (web page header)
+def overview(nf, still_only):
+    """Both directions of the same problem on one set of axes.
+
+    Act 1 differentiates a noisy displacement down the panels; act 2 integrates
+    a noisy, drifting acceleration up them. Naive estimate first, then the
+    delay-reconstruction estimate over the exact signal. The records are the
+    1 % rows of the README (bench_delay.py: seed 110, seed 7), so the errors
+    shown are the README's: over the 3 s record, 5 % trimmed at each end.
+    """
+    t, dt, X, V, A = bench.duffing()
+    truth = [X, V, A]
+    sc = [np.abs(q).max() for q in truth]
+    xn = bench.noisy_position(X, dt, 1.0, np.random.default_rng(110))
+    an = bench.noisy_acceleration(A, dt, 1.0, np.random.default_rng(7))
+    fd2 = np.diff(xn, 2)/dt**2
+    v_ct = cumtrapz(an, dt) + V[0]
+    acts = [
+        dict(src=0, meas=xn, T=0.4, head=r'\textbf{Differentiate} a displacement measured with 1\% noise',
+             naive={1: np.gradient(xn, dt), 2: np.r_[fd2[0], fd2, fd2[-1]]}, nname='finite differences',
+             est={1: kin.diff_delay(xn, dt, order=1), 2: kin.diff_delay(xn, dt, order=2)}),
+        dict(src=2, meas=an, T=1.5,          # long enough for the drift to show
+             head=r'\textbf{Integrate} an acceleration measured with 1\% noise and drift',
+             naive={1: v_ct, 0: cumtrapz(v_ct, dt) + X[0]}, nname='cumulative trapezoid',
+             est={1: kin.int_delay(an, dt, order=1), 0: kin.int_delay(an, dt, order=2)})]
+    pct = lambda e: rf'{e:.2f}\%' if e < 2 else (rf'{e:.0f}\%' if e < 1000 else rf'{e/100:.0f}$\times$ the signal')
+    for a in acts:
+        a['txt'] = {i: (pct(bench.relerr(a['naive'][i], truth[i])), pct(bench.relerr(a['est'][i], truth[i])))
+                    for i in a['est']}
+        print(a['nname'], {i: (bench.relerr(a['naive'][i], truth[i]), bench.relerr(a['est'][i], truth[i]))
+                           for i in a['est']})
+    MEAS, NAIVE, EST = '#404040', '#D95319', '#0072BD'       # charcoal; series colours 2 and 1
+    PALE = '#F6D3C4'                                         # opaque tint of NAIVE
+    fig = plt.figure(figsize=(8, 4.5), dpi=DPI)
+    head = fig.text(0.095, 0.925, '', fontsize=15)
+    names = [r'displacement $x$', r'velocity $\dot x$', r'acceleration $\ddot x$']
+    L = []
+    for i in range(3):
+        ax = fig.add_axes([0.095, 0.655 - 0.262*i, 0.60, 0.232])
+        ax.set_ylim(-1.55, 1.55); ax.set_yticks([-1, 0, 1]);
+        ax.tick_params(direction='in', top=True, right=True)
+        ax.set_ylabel([r'$x$', r'$\dot x$', r'$\ddot x$'][i], fontsize=14, rotation=0, labelpad=8, va='center')
+        if i == 2:
+            ax.set_xlabel(r'$t$ (s)')
+        y = 0.655 - 0.262*i
+        d = dict(ax=ax,
+                 pal=ax.plot([], [], color=PALE, lw=0.7)[0],
+                 nai=ax.plot([], [], color=NAIVE, lw=0.9)[0],
+                 tru=ax.plot([], [], color=REF, lw=3.6, ls=(0, (2.2, 1.1)))[0],
+                 est=ax.plot([], [], color=EST, lw=1.5)[0],
+                 mea=ax.plot([], [], color=MEAS, lw=1.2)[0],
+                 t0=fig.text(0.715, y + 0.180, names[i], fontsize=12),
+                 t1=fig.text(0.715, y + 0.103, '', fontsize=11.5, color=NAIVE, linespacing=1.3),
+                 t2=fig.text(0.715, y + 0.026, '', fontsize=11.5, color=EST, linespacing=1.3))
+        L.append(d)
+    fig.text(0.715, 0.034, 'dashed: exact signal\nrms error over the 3 s record;\neach signal scaled by its peak',
+             fontsize=9, color='#6B665B', linespacing=1.3)
+    na = nf//2
+    # fractions of an act: measured, naive, toolbox, hold
+    p1, p2, p3 = 0.16, 0.42, 0.70
+
+    def fr(k):
+        a = acts[min(k//na, 1)]
+        u = (k % na + 1)/na
+        head.set_text(a['head'])
+        w = t <= a['T'] + dt/2
+        tw = t[w]; m = len(tw)
+        thin = a['T'] > 1
+        tk = np.linspace(0, a['T'], 4 if thin else 5)
+        n = lambda lo, hi: int(round(np.clip((u - lo)/(hi - lo), 0, 1)*m))
+        for i, d in enumerate(L):
+            d['ax'].set_xlim(0, a['T']); d['ax'].set_xticks(tk)
+            d['ax'].set_xticklabels([f'${v:.1f}$' for v in tk] if i == 2 else [])
+            d['tru'].set_linewidth(2.8 if thin else 3.6); d['est'].set_linewidth(1.1 if thin else 1.5)
+            d['mea'].set_linewidth(0.9 if thin else 1.2)
+            for q in ('pal', 'nai', 'tru', 'est', 'mea'):
+                d[q].set_data([], [])
+            d['t1'].set_text(''); d['t2'].set_text('')
+            if i == a['src']:
+                j = n(0, p1)
+                d['mea'].set_data(tw[:j], a['meas'][w][:j]/sc[i])
+                d['t1'].set_text('measured'); d['t1'].set_color(MEAS)
+                continue
+            d['t1'].set_color(NAIVE)
+            j = n(p1 + 0.03, p2)
+            d['nai'].set_data(tw[:j], a['naive'][i][w][:j]/sc[i])
+            if j:
+                d['t1'].set_text(a['nname'] + ':\n' + 'error ' + a['txt'][i][0])
+            j = n(p2 + 0.05, p3)
+            if j:
+                d['nai'].set_data(tw[j:], a['naive'][i][w][j:]/sc[i])
+                d['pal'].set_data(tw[:j], a['naive'][i][w][:j]/sc[i])
+                d['tru'].set_data(tw[:j], truth[i][w][:j]/sc[i])
+                d['est'].set_data(tw[:j], a['est'][i][w][:j]/sc[i])
+                d['t2'].set_text('this toolbox, delay method:\nerror ' + a['txt'][i][1])
+        return []
+    anim = FuncAnimation(fig, fr, frames=nf, blit=False)
+    save(fig, anim, 'overview', na - 1, still_only)
+
+
+def cumtrapz(y, dt):
+    return np.r_[0.0, np.cumsum(0.5*(y[1:] + y[:-1]))*dt]
+
+
+ALL = dict(overview=overview, illposed=illposed, knob=knob, fusion=fusion, edges=edges, impact=impact)
 if __name__ == '__main__':
     p = argparse.ArgumentParser()
     p.add_argument('names', nargs='*')
@@ -308,4 +416,4 @@ if __name__ == '__main__':
     p.add_argument('--still-only', action='store_true')
     a = p.parse_args()
     for nm in (a.names or ALL):
-        ALL[nm](a.frames if nm != 'fusion' else int(a.frames*1.5), a.still_only)
+        ALL[nm](int(a.frames*dict(fusion=1.5, overview=2).get(nm, 1)), a.still_only)

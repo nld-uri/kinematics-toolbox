@@ -379,12 +379,13 @@ matrix condition number is large and 1e-10 is what two different direct solvers
 
 ## Animations
 
-Five short animations, computed with `kinematics.py` on the benchmark signals
-(`python animations.py`). Each is in `figures/anim/` as an MP4 (embedded in the
-talk), a GIF and a vector still.
+Six short animations, computed with `kinematics.py` on the benchmark signals
+(`python animations.py`). Each is in `figures/anim/` as an MP4 (the last
+five are embedded in the talk), a GIF and a vector still.
 
 | | |
 |---|---|
+| ![](figures/anim/overview.gif) | **Overview.** Both directions in one loop. Differentiating a 1 % noisy displacement: finite differences give 14 % velocity and 865 % acceleration error, the delay method 0.32 % and 0.94 %. Integrating a 1 % noisy, drifting acceleration: the cumulative trapezoid gives 60 % velocity error and a displacement error 43 times the signal, the delay method 1.34 % and 0.51 %. |
 | ![](figures/anim/illposed.gif) | **Ill-posedness.** Noise gain $\omega^n$ as the order sweeps from two integrals to two derivatives, and where 1 % position noise overtakes the signal. |
 | ![](figures/anim/knob.gif) | **The one knob.** Whittaker acceleration as the cutoff sweeps 20 to 600 Hz, with the U-shaped error curve. |
 | ![](figures/anim/edges.gif) | **Record ends.** The FFT treats the record as periodic; the wrap-around jump costs 2.7 $\sigma$ of velocity error at the last sample, against 0.02 $\sigma$ for the state-space smoother. |
